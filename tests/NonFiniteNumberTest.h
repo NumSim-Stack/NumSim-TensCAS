@@ -1640,7 +1640,8 @@ TEST(NonFiniteNumber, FunctionsOfInfOrNaNAreTheirCResult) {
 }
 
 // NaN, of either sign bit, is no real number: it has no fact in any domain, as
-// a number, folded from a tensor or scaling one; the other numbers keep theirs.
+// a number, folded from a tensor or scaling one; nor has inf or -inf. The
+// finite numbers keep theirs.
 TEST(NonFiniteNumber, NaNHasNoFact) {
   using namespace nonfinite_test;
   using t2s_traits = domain_traits<tensor_to_scalar_expression>;
@@ -1674,8 +1675,8 @@ TEST(NonFiniteNumber, NaNHasNoFact) {
   set const neg{"negative", "nonzero", "nonpositive", "real"};
   EXPECT_EQ(facts(c(0.0)), zero);
   EXPECT_EQ(facts(c(-0.0)), zero);
-  EXPECT_EQ(facts(c(inf)), pos);
-  EXPECT_EQ(facts(c(-inf)), neg);
+  EXPECT_EQ(facts(c(inf)), set{});
+  EXPECT_EQ(facts(c(-inf)), set{});
   EXPECT_EQ(facts(c(2.5)), pos);
   EXPECT_EQ(facts(c(-2.5)), neg);
 
@@ -1711,6 +1712,41 @@ TEST(NonFiniteNumber, NaNHasNoFact) {
   EXPECT_EQ(limit(c(nan)), dir::unknown);
   EXPECT_EQ(limit(c(0.0)), dir::zero);
   EXPECT_EQ(limit(c(2.5)), dir::finite_positive);
+}
+
+// A merge that rests on a sign keeps its node for a base that may be inf: inf
+// has no sign, and inf^x*inf^-x is inf*0, NaN.
+TEST(NonFiniteNumber, InfHasNoSignForMerges) {
+  using namespace nonfinite_test;
+  auto x = make_expression<scalar>("x");
+  auto p = make_expression<scalar>("p");
+  p.assumption(positive{});
+  auto const ui = if_then_else(gt(x, c(0)), c(inf), c(1));
+  EXPECT_FALSE(is_positive(ui) || is_nonnegative(ui) || is_nonzero(ui));
+  EXPECT_FALSE(is_positive(c(inf) * x) || is_negative(c(inf) * x));
+  auto const u = [](double xv) { return xv > 0 ? inf : 1.0; };
+  struct row {
+    std::string name;
+    scalar_holder e, folded;
+    std::function<double(double)> direct;
+  };
+  std::vector<row> const rows{
+      {"pow(ui,x)*pow(ui,-x)", pow(ui, x) * pow(ui, -x), c(1),
+       [&](double v) { return std::pow(u(v), v) * std::pow(u(v), -v); }},
+      {"pow(pow(ui,x),-1)*pow(ui,x)", pow(pow(ui, x), c(-1)) * pow(ui, x), c(1),
+       [&](double v) {
+         return std::pow(std::pow(u(v), v), -1.0) * std::pow(u(v), v);
+       }},
+      {"pow(ui,2)/ui", pow(ui, c(2)) / ui, ui,
+       [&](double v) { return std::pow(u(v), 2.0) / u(v); }}};
+  for (auto const &r : rows) {
+    EXPECT_NE(r.e, r.folded) << r.name << ": " << str(r.e);
+    for (double v : {-2.0, -0.5, 0.5, 2.0})
+      expect_ieee(eval(r.e, x, v), r.direct(v),
+                  r.name + " at " + std::to_string(v));
+  }
+  auto const q = c(inf) + p;
+  EXPECT_NE(pow(q, x) * pow(q, -x), c(1)) << str(pow(q, x) * pow(q, -x));
 }
 
 } // namespace numsim::tenscas

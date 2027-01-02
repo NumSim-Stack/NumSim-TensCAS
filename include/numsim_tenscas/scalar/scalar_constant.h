@@ -78,8 +78,8 @@ private:
 
   // Derive numeric assumptions from the value. int64, double, rational
   // get sign + real classification; complex gets no sign predicates
-  // (not orderable) and no real_tag. NaN, of either sign bit, is no real
-  // number and gets no fact either (docs/definedness.md).
+  // (not orderable) and no real_tag. inf, -inf and NaN (either sign bit)
+  // are no real numbers and get no fact either (docs/definedness.md).
   //
   // Zero handling: 0, 0.0, rational_t{0,1} all carry the same fact set,
   // including integer + rational. Zero is mathematically an integer
@@ -118,7 +118,7 @@ private:
               a.insert_derived(nonpositive{});
             }
           } else if constexpr (std::is_same_v<T, double>) {
-            if (std::isnan(v))
+            if (!std::isfinite(v))
               return;
             a.insert_derived(real_tag{});
             if (v > 0.0) {
