@@ -67,11 +67,20 @@ public:
   // non-integer number a and an integer n, which is b^(a*n) for b >= 0 and
   // not real otherwise, and so for pow(sqrt(b),n), and for a counted
   // exponent that stays apart, pow(pow(b,e),n).
+  // A power whose exponent holds an inf or a NaN is its own base: 1+inf is
+  // inf, but x*x^inf is not x^inf for x < 0.
   static expr_holder_t const &base_of(expr_holder_t const &f) {
-    if (!view::is_power(f))
+    if (!view::is_power(f) || nonfinite_power(f))
       return f;
     auto const &lhs = view::base(f);
     return root_power(f) || counted_power(f) ? view::base(lhs) : lhs;
+  }
+
+  // pow(b,e) with an e that holds an inf or a NaN number: its exponent adds
+  // to no other.
+  static bool nonfinite_power(expr_holder_t const &f) {
+    auto const *p = as<pow_type>(f);
+    return p && holds_nonfinite_number(p->expr_rhs());
   }
 
   // A factor with a numeric exponent that is not an integer. A symbolic
@@ -469,7 +478,7 @@ private:
     if (!is_same<pow_type>(f))
       return false;
     auto const &p = f.template get<pow_type>();
-    if (!view::is_power(p.expr_lhs()))
+    if (!view::is_power(p.expr_lhs()) || nonfinite_power(p.expr_lhs()))
       return false;
     auto const a = view::numeric_exponent(p.expr_lhs());
     auto const n = Traits::try_numeric(p.expr_rhs());
@@ -936,10 +945,12 @@ private:
   }
 
   // Whether f is counted with its equals and meets no other exponent: also a
-  // power of a power that stays apart, which is no power of its base.
+  // power of a power that stays apart or has a non-finite exponent, which is
+  // no power of its base.
   static bool counted(expr_holder_t const &f) {
     auto const &base = group::base_of(f);
-    return !groups_powers(base) || keeps_power_apart<Traits>(base);
+    return !groups_powers(base) || keeps_power_apart<Traits>(base) ||
+           group::nonfinite_power(base);
   }
 
   // f as g^k for such a factor g and a count
