@@ -201,12 +201,39 @@ TEST(FunctionRules, SignAbsProductsWithPowersOfTheirBase) {
   EXPECT_EQ((a * pow(x, two)) * a, (a * a) * pow(x, two));
   EXPECT_EQ(to_string((a * pow(x, two)) * a), "pow(x,4.0)");
   EXPECT_EQ(to_string(pow(s, two) * pow(x, y)), "pow(x,y)*pow(sign(x),2.0)");
-  // Next to a root every power of |x| is a power of x, and a power of |z|
-  // to a whole part w >= 1 gives w to the abs factors.
-  EXPECT_EQ((a * sqrt(x)) * pow(a, c(1, 2)), (a * pow(a, c(1, 2))) * sqrt(x));
-  EXPECT_EQ((abs(z) * sqrt(z)) / abs(z), sqrt(z));
-  EXPECT_EQ((abs(z) / z) * pow(abs(z), c(1, 2)),
-            (abs(z) * pow(abs(z), c(1, 2))) / z);
+  // A power of |b| other than |b|^n stays as it is and merges with |b|, in
+  // every order.
+  auto const same_in_every_order = [](function_rule_holder const &p,
+                                      function_rule_holder const &r,
+                                      function_rule_holder const &t) {
+    auto const ref = (p * r) * t;
+    for (auto const &e : {p * (r * t), (r * p) * t, r * (t * p), (t * r) * p,
+                          t * (p * r), (p * t) * r})
+      if (e != ref)
+        return false;
+    return true;
+  };
+  EXPECT_TRUE(same_in_every_order(s, x, pow(a, c(3, 2))));
+  EXPECT_TRUE(same_in_every_order(s, x, pow(a, q + c(1))));
+  EXPECT_TRUE(same_in_every_order(sqrt(x), pow(a, c(-1, 2)), pow(a, y)));
+  EXPECT_TRUE(same_in_every_order(pow(x, c(-1)), pow(a, c(3, 2)),
+                                  pow(a, two * c(3, 4))));
+  EXPECT_EQ(to_string(s * x * pow(a, c(3, 2))), "pow(abs(x),5/2)");
+
+  // b^inf and b^-inf are real for b < 0 too, so they let no sign or abs go.
+  double const inf = std::numeric_limits<double>::infinity();
+  auto const at = [&](function_rule_holder const &e, double v) {
+    scalar_evaluator<double> ev;
+    ev.set(x, v);
+    ev.set(y, 0.5);
+    return ev.apply(e);
+  };
+  for (double const k : {inf, -inf}) {
+    auto const big = make_scalar_constant(k);
+    EXPECT_TRUE(std::isnan(at(sqrt(x) * s * pow(a, big), -1.0)));
+    EXPECT_DOUBLE_EQ(at(s * pow(x, big) * y, -1.0), -0.5);
+    EXPECT_DOUBLE_EQ(at(y * pow(x, big) * s, -1.0), -0.5);
+  }
 }
 
 // sign(b)^-1 and |b|^-1 keep their pole at b = 0: the rule leaves the base.

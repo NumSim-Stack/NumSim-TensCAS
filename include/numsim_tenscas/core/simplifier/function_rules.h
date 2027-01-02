@@ -475,10 +475,10 @@ struct indicator_power {
 // What a product knows of the powers P of a base b next to its sign and abs
 // factors |b|^n: merged is b^n·P as power_group merges it; traded is merged
 // with one b taken out where that keeps the value at b = 0; nonnegative,
-// whether merged is real only for b >= 0 (a number exponent that is no
-// integer), where it holds the other powers |b|^r as b^r too; vanishes,
-// whether merged is 0 or undefined at b = 0; inexact_sign, whether a sign
-// exponent is a double, which a kept sign(b)^2 keeps.
+// whether merged is real only for b >= 0 (a finite number exponent that is
+// no integer); vanishes, whether merged is 0 or undefined at b = 0;
+// inexact_sign, whether a sign exponent is a double, which a kept sign(b)^2
+// keeps.
 template <typename Holder> struct sign_abs_powers {
   std::vector<Holder> merged;
   std::optional<std::vector<Holder>> traded{};
@@ -493,8 +493,9 @@ template <typename Holder> struct sign_abs_powers {
 // b >= 0, and for an even m+n where P' is 0 or undefined at b = 0; for an odd
 // m+n it is |b|·P'/b where P' has a b to give up. Otherwise sign(b) or
 // sign(b)^2 stays next to P'. A sign or abs factor with an exponent below 1
-// keeps its pole at b = 0 and stays apart, and so does a power of |b| to a
-// double; a power |b|^E gives its whole part w >= 1 to n.
+// keeps its pole at b = 0 and stays apart, and so does any other power of
+// |b|. A number exponent that is no integer reads as real only for b >= 0
+// when it is finite: b^inf is real for b < 0 too.
 struct sign_abs_product {
   static constexpr std::string_view name = "sign(b)^m*|b|^n*b^k";
   template <typename Traits>
