@@ -87,31 +87,9 @@ try_distribute_projector(expression_holder<tensor_expression> const &lhs,
   auto const kind = left_projection_kind(lhs, lhs_indices, rhs_indices);
   if (!kind)
     return std::nullopt;
+  // every term is projected, also one in a subspace the projection
+  // annihilates: it folds to zero and drops with its domain (#607)
   auto const &sum = rhs.get<tensor_add>();
-  // A term in a subspace that a projection annihilates would drop with its
-  // domain (#607): such a sum is projected as a whole, by every projection.
-  auto const in_subspace = [](expression_holder<tensor_expression> const &t) {
-    if (t.get().rank() != 2)
-      return false;
-    auto const *bare = &t;
-    while (true) {
-      if (auto const *n = detail::as<tensor_negative>(*bare))
-        bare = &n->expr();
-      else if (auto const *m = detail::as<tensor_scalar_mul>(*bare))
-        bare = &m->expr_rhs();
-      else
-        break;
-    }
-    if (is_same<identity_tensor>(*bare))
-      return true;
-    auto const &sp = tensor_facts(t).space;
-    return sp && classify_space(*sp) != ProjKind::Other;
-  };
-  if (sum.coeff().is_valid() && in_subspace(sum.coeff()))
-    return std::nullopt;
-  for (auto const &term : sum.symbol_map() | std::views::values)
-    if (in_subspace(term))
-      return std::nullopt;
   // joined as operator+ joins the projected terms in the order of the sum,
   // as trans(A+B) is
   expression_holder<tensor_expression> result;

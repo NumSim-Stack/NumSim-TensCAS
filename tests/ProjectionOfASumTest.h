@@ -118,8 +118,8 @@ protected:
                                                            value<Rank>(rhs));
   }
 
-  // Sums with numeric, symbolic and negative coefficients, products and
-  // projections among their terms.
+  // Sums with numeric, symbolic and negative coefficients, products,
+  // projections and terms in a subspace among their terms.
   std::vector<holder> sums() const {
     auto const two = make_scalar_constant(2);
     auto const half = make_scalar_constant(0.5);
@@ -131,7 +131,9 @@ protected:
             A * B + C,
             -(A + x * B),
             A + trans(B),
-            A + trace(B) * C};
+            A + trace(B) * C,
+            A + sym(B),
+            A - B * trans(B)};
   }
 
   holder A, B, C, X;
@@ -251,31 +253,103 @@ TYPED_TEST(ProjectionOfASumTest, ASumInASubspaceKeepsItsRule) {
   EXPECT_EQ(sym(S) + skew(S), S);
 }
 
-// A term that lies in a subspace some projection annihilates would drop
-// with its domain, so a sum that holds one is projected as a whole, by every
-// projection alike; its projections still join to it.
-TYPED_TEST(ProjectionOfASumTest, ATermInASubspaceKeepsTheSum) {
+// A term in a subspace is projected like any other: the projection that
+// annihilates its subspace drops it, and the projections still join to the
+// sum, also in their derivatives.
+TYPED_TEST(ProjectionOfASumTest, ATermInASubspaceIsProjected) {
+  using holder = projection_of_sum_test::holder;
   auto const &[A, B, C, X] = std::tie(this->A, this->B, this->C, this->X);
   auto const x = this->x;
-  for (auto const &K : {A + sym(B), A - B * trans(B), skew(A) + dev(B) + C,
-                        A + x * make_expression<identity_tensor>(
-                                    TestFixture::dim, std::size_t{2})}) {
+  auto const I =
+      make_expression<identity_tensor>(TestFixture::dim, std::size_t{2});
+  std::vector<holder> sums{A + sym(B), A - B * trans(B), skew(A) + dev(B) + C,
+                           A + x * I};
+  // the tensor log is defined from dimension 2 on
+  if (TestFixture::dim > 1)
+    sums.push_back(A - log(B));
+  for (auto const &K : sums) {
     for (auto const &[name, P] : projection_of_sum_test::projections())
-      EXPECT_TRUE(projection_of_sum_test::projects_a_sum(P(K)))
+      EXPECT_FALSE(projection_of_sum_test::projects_a_sum(P(K)))
           << name << "(" << K << ") = " << P(K);
     EXPECT_EQ(sym(K) + skew(K), K) << K;
     EXPECT_EQ(vol(K) + dev(K), sym(K)) << K;
+    EXPECT_TRUE(is_same<tensor_zero>((sym(K) + skew(K)) - K)) << K;
   }
+  EXPECT_EQ(skew(A + sym(B)), skew(A));
+  EXPECT_EQ(sym(A + sym(B)), sym(A) + sym(B));
 }
 
-// skew(A) alone would drop log(B), which is defined for a positive definite B
-// only.
-TEST(ProjectionOfASum, NoOperandDrops) {
+// The rank-4 pair rule: the derivatives of sym(K) and skew(K) join to that of
+// K, and those of vol(K) and dev(K) to that of sym(K), for a sum K with a term
+// in a subspace.
+TYPED_TEST(ProjectionOfASumTest, DerivativesWithATermInASubspaceJoin) {
+  using holder = projection_of_sum_test::holder;
+  auto const &[A, B, C, X] = std::tie(this->A, this->B, this->C, this->X);
+  // K, and whether it has a symmetric term that depends on A: the derivative
+  // D of that term is not known to have a symmetric image, so P_sym:D from
+  // vol and dev is D by value only
+  std::vector<std::pair<holder, bool>> sums{{A + sym(B), false},
+                                            {A * A + sym(A), false},
+                                            {A + A * trans(A), true},
+                                            {A + dev(A) * B, false}};
+  if (TestFixture::dim > 1)
+    sums.emplace_back(A * B - log(A), true);
+  for (auto const &[K, symmetric_term] : sums) {
+    auto const dK = diff(K, A);
+    auto const ds = diff(sym(K), A);
+    auto const dk = diff(skew(K), A);
+    EXPECT_EQ(ds + dk, dK) << K;
+    EXPECT_TRUE(is_same<tensor_zero>((ds + dk) - dK)) << K;
+    auto const dvd = diff(vol(K), A) + diff(dev(K), A);
+    if (symmetric_term)
+      EXPECT_TRUE(this->template same_value<4>(dvd, ds)) << K;
+    else
+      EXPECT_EQ(dvd, ds) << K;
+    EXPECT_FALSE(projection_of_sum_test::projects_a_sum(ds)) << ds;
+  }
+  constexpr auto dim = TestFixture::dim;
+  auto const I4 = make_expression<identity_tensor>(dim, std::size_t{4});
+  EXPECT_EQ(P_sym(dim) + P_skew(dim), I4);
+  EXPECT_EQ(P_vol(dim) + P_devi(dim), P_sym(dim));
+  EXPECT_EQ(-P_sym(dim) - P_skew(dim), -I4);
+  EXPECT_EQ(diff(sym(A), A) + diff(skew(A), A), diff(A, A));
+}
+
+// skew(log(B)) folds to zero, so skew(A-log(B)) is skew(A) and drops log(B),
+// defined for a positive definite B only: the named exception (#607).
+TEST(ProjectionOfASum, AnAnnihilatedTermDrops) {
   auto [A, B] =
       make_tensor_variable(std::tuple{"A", 3, 2}, std::tuple{"B", 3, 2});
   auto const K = A - log(B);
-  EXPECT_EQ(to_string(skew(K)), "skew(A-log(B))");
+  EXPECT_EQ(to_string(skew(K)), "skew(A)");
+  EXPECT_EQ(to_string(sym(K)), "sym(A)-log(B)");
   EXPECT_EQ(sym(K) + skew(K), K);
+}
+
+// A term substituted into a projected sum gives the form of the sum built
+// with it, in every order of building and substituting, also where the
+// projection annihilates that term.
+TYPED_TEST(ProjectionOfASumTest, SubstitutionIntoASumIsOrderIndependent) {
+  auto const &[A, B, C, X] = std::tie(this->A, this->B, this->C, this->X);
+  auto [Y] =
+      make_tensor_variable(std::tuple{"Y", TestFixture::dim, std::size_t{2}});
+  // a symmetric term: log(B) from dimension 2 on, where it is defined
+  auto const L = TestFixture::dim > 1 ? log(B) : B * trans(B);
+  for (auto const &[name, P] : projection_of_sum_test::projections()) {
+    auto const built = P(A + L);
+    EXPECT_EQ(P(L + A), built) << name;
+    EXPECT_EQ(P(A) + P(L), built) << name;
+    EXPECT_EQ(substitute(P(A + X), X, L), built) << name;
+    EXPECT_EQ(substitute(P(X + A), X, L), built) << name;
+    EXPECT_EQ(substitute(P(X), X, A + L), built) << name;
+    EXPECT_EQ(substitute(P(A) + P(X), X, L), built) << name;
+    EXPECT_EQ(substitute(substitute(P(X + Y), X, A), Y, L), built) << name;
+    EXPECT_EQ(substitute(substitute(P(X + Y), Y, L), X, A), built) << name;
+    EXPECT_EQ(substitute(P(A + X), X, sym(C)), P(A + sym(C))) << name;
+  }
+  EXPECT_EQ(substitute(skew(A + X), X, L), skew(A));
+  EXPECT_EQ(substitute(sym(X) + skew(X), X, A + L), A + L);
+  EXPECT_EQ(substitute(sym(A + X) + skew(A + X), X, L), A + L);
 }
 
 // Substitution builds the projection of a sum through the projection.

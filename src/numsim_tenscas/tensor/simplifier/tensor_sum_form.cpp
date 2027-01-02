@@ -29,15 +29,33 @@ struct projector_term {
   bool negated;
 };
 
+// A bare rank-2 projector P is P:I for the rank-4 identity I, as the
+// derivative of a projection is, so P_sym+P_skew joins as sym(A)+skew(A) does.
 std::optional<projector_term> projector_term_of(tensor_holder_t const &t) {
   auto const *negative = detail::as<tensor_negative>(t);
-  auto const info = as_projector_contraction(negative ? negative->expr() : t);
+  auto const &core = negative ? negative->expr() : t;
+  if (auto const *p = detail::as<tensor_projector>(core);
+      p && p->acts_on_rank() == 2) {
+    auto const kind = classify(*p);
+    if (kind == ProjKind::Other)
+      return std::nullopt;
+    return projector_term{kind, make_expression<identity_tensor>(p->dim(), 4),
+                          negative != nullptr};
+  }
+  auto const info = as_projector_contraction(core);
   if (!info)
     return std::nullopt;
   auto const kind = classify(*info->proj);
   if (kind == ProjKind::Other)
     return std::nullopt;
   return projector_term{kind, info->argument, negative != nullptr};
+}
+
+// P:A as a sum holds it: the bare projector for the rank-4 identity.
+tensor_holder_t projector_term_form(ProjKind kind, tensor_holder_t const &a) {
+  if (is_same<identity_tensor>(a) && a.get().rank() == 4)
+    return detail_ip::projection(kind, a);
+  return apply_projection(kind, a);
 }
 
 // c*(-T), c*(d*T) and -(0), which the operators never build, as they build
@@ -214,7 +232,7 @@ std::vector<holder> projector_pair::partners(holder const &t) {
        {ProjKind::Sym, ProjKind::Skew, ProjKind::Vol, ProjKind::Dev}) {
     if (!addition_rule(term->kind, kind) && !is_identity_sum(term->kind, kind))
       continue;
-    auto partner = apply_projection(kind, term->argument);
+    auto partner = projector_term_form(kind, term->argument);
     terms.push_back(term->negated
                         ? make_expression<tensor_negative>(std::move(partner))
                         : std::move(partner));
@@ -228,9 +246,11 @@ projector_pair::match(holder const &a, holder const &b) {
   auto const y = projector_term_of(b);
   if (!x || !y || x->negated != y->negated || x->argument != y->argument)
     return std::nullopt;
+  // the joined projection goes through its builder, so vol(S)+dev(S) is S
+  // for a symmetric S, as sym(S) is
   holder sum;
   if (auto const kind = addition_rule(x->kind, y->kind))
-    sum = apply_projection(*kind, x->argument);
+    sum = detail_ip::projection(*kind, x->argument);
   else if (is_identity_sum(x->kind, y->kind))
     sum = x->argument;
   else

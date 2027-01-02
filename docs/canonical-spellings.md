@@ -156,16 +156,22 @@ through its builder.
 
 - A sum in a subspace keeps its rule: for `S = A+trans(A)`, `sym(S)` is `S` and
   `skew(S)` is the zero tensor.
-- A sum with a term in a subspace that one of the projections annihilates (a
-  term known symmetric, skew, volumetric or deviatoric, or a multiple of `I`)
-  is projected as a whole, by every projection alike: `skew(A-log(B))` stays,
-  since `skew(A)` would drop `log(B)` and widen the domain. Its projections
-  still join to it, `sym(K)+skew(K)` is `K`, through the sum as a key.
+- A term in a subspace is projected like any other. Where the projection
+  annihilates its subspace it folds to zero and drops (the named exception of
+  `docs/definedness.md`, #607): `skew(A-log(B))` is `skew(A)`, `skew(A+sym(B))`
+  is `skew(A)`, and `sym(A+sym(B))` is `sym(A)+sym(B)`. So every order of
+  building and substituting gives one form: `substitute(skew(A+X), X, log(B))`
+  is `skew(A+log(B))`, which is `skew(A)`.
+- The pair rule joins the projections of one argument through the builder of
+  the joined projection, so `vol(S)+dev(S)` is `S` for a symmetric `S`, as
+  `sym(S)` is, and it reads a bare projector as the contraction with the
+  rank-4 identity: `P_sym+P_skew` is `I{4}` and `P_vol+P_dev` is `P_sym`, as
+  `diff(sym(A),A)+diff(skew(A),A)` is `diff(A,A)`.
 - Out of range: the projected terms keep their coefficients, so
-  `sym(inf*A+B)` is `inf*sym(A)+sym(B)`. No rule joins two projected terms of
-  one sum today; where one would join them to an inf or NaN from finite
-  numbers (a `trans` member, #771), the projection of the sum stays, as a
-  factor that overflows stays in a product.
+  `sym(inf*A+B)` is `inf*sym(A)+sym(B)`. Where the projected terms join to an
+  inf or NaN from finite numbers, as `sym(1e308*A+1e308*sym(A))` would join
+  `1e308*sym(A)+1e308*sym(A)`, the projection of the sum stays, as a factor
+  that overflows stays in a product.
 
 **Evidence.**
 
