@@ -1,5 +1,6 @@
 #include <numsim_tenscas/scalar/visitors/scalar_assumption_propagator.h>
 
+#include <numsim_tenscas/core/holds_nonfinite.h>
 #include <numsim_tenscas/core/sign_rules.h>
 #include <numsim_tenscas/scalar/scalar_assume.h>
 #include <numsim_tenscas/scalar/scalar_function_domains.h>
@@ -11,6 +12,37 @@
 #include <variant>
 
 namespace numsim::tenscas {
+
+namespace {
+
+// Whether an operand of a comparison or of max/min holds an inf or NaN
+// number. It may then be NaN (inf*u at u = 0), and so may the node.
+template <typename BinaryNode>
+[[nodiscard]] bool operand_may_be_nan(BinaryNode const &v) {
+  return detail::holds_nonfinite_number(v.expr_lhs()) ||
+         detail::holds_nonfinite_number(v.expr_rhs());
+}
+
+// The facts of a comparison: those of an indicator, unless it may be NaN.
+template <typename BinaryNode>
+[[nodiscard]] numeric_assumption_manager comparison_facts(BinaryNode const &v) {
+  if (operand_may_be_nan(v))
+    return {};
+  return sign_rules::indicator();
+}
+
+// The facts of max or min from a sign rule, unless the node may be NaN.
+template <typename BinaryNode, typename Rule>
+[[nodiscard]] numeric_assumption_manager
+extremum_facts(BinaryNode const &v, Rule const &rule,
+               numeric_assumption_manager const &lhs,
+               numeric_assumption_manager const &rhs) {
+  if (operand_may_be_nan(v))
+    return {};
+  return rule(lhs, rhs);
+}
+
+} // namespace
 
 numeric_assumption_manager
 scalar_assumption_propagator::apply(expr_holder_t const &expr) {
@@ -237,14 +269,15 @@ void scalar_assumption_propagator::operator()(
 }
 
 // ─── Comparison nodes (#136) ───────────────────────────────────────
-// Indicator values: always in {0, 1} ⇒ real, integer, nonnegative.
+// Indicator values: always in {0, 1} ⇒ real, integer, nonnegative. A
+// comparison of an operand holding inf or NaN may be NaN and has no fact.
 // Children visited for completeness so their assumptions land in any
 // downstream caches; only the indicator's own tags get reported.
 template <typename BinaryNode>
 void scalar_assumption_propagator::handle_comparison_node(BinaryNode const &v) {
   apply(v.expr_lhs());
   apply(v.expr_rhs());
-  m_result = sign_rules::indicator();
+  m_result = comparison_facts(v);
 }
 
 void scalar_assumption_propagator::operator()(scalar_lt const &v) {
@@ -270,12 +303,12 @@ void scalar_assumption_propagator::operator()(scalar_ne const &v) {
 void scalar_assumption_propagator::operator()(scalar_max const &v) {
   auto const cl = apply(v.expr_lhs());
   auto const cr = apply(v.expr_rhs());
-  m_result = sign_rules::maximum(cl, cr);
+  m_result = extremum_facts(v, sign_rules::maximum, cl, cr);
 }
 void scalar_assumption_propagator::operator()(scalar_min const &v) {
   auto const cl = apply(v.expr_lhs());
   auto const cr = apply(v.expr_rhs());
-  m_result = sign_rules::minimum(cl, cr);
+  m_result = extremum_facts(v, sign_rules::minimum, cl, cr);
 }
 
 // if_then_else (#135): the result is one of the branches, so it has the
@@ -411,12 +444,12 @@ public:
   void operator()(scalar_max const &v) override {
     auto const &cl = ensure_assumptions(v.expr_lhs());
     auto const &cr = ensure_assumptions(v.expr_rhs());
-    m_result = sign_rules::maximum(cl, cr);
+    m_result = extremum_facts(v, sign_rules::maximum, cl, cr);
   }
   void operator()(scalar_min const &v) override {
     auto const &cl = ensure_assumptions(v.expr_lhs());
     auto const &cr = ensure_assumptions(v.expr_rhs());
-    m_result = sign_rules::minimum(cl, cr);
+    m_result = extremum_facts(v, sign_rules::minimum, cl, cr);
   }
 
   // ─── if_then_else (#135) ─────────────────────────────────────────
@@ -444,7 +477,7 @@ private:
   template <typename BinaryNode> void handle_comparison(BinaryNode const &v) {
     ensure_assumptions(v.expr_lhs());
     ensure_assumptions(v.expr_rhs());
-    m_result = sign_rules::indicator();
+    m_result = comparison_facts(v);
   }
 
   numeric_assumption_manager m_result;
