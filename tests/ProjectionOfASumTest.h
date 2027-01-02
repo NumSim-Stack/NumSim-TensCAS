@@ -287,7 +287,7 @@ TYPED_TEST(ProjectionOfASumTest, DerivativesWithATermInASubspaceJoin) {
   auto const &[A, B, C, X] = std::tie(this->A, this->B, this->C, this->X);
   // K, and whether it has a symmetric term that depends on A: the derivative
   // D of that term is not known to have a symmetric image, so P_sym:D from
-  // vol and dev is D by value only
+  // vol and dev is D by value only (#939)
   std::vector<std::pair<holder, bool>> sums{{A + sym(B), false},
                                             {A * A + sym(A), false},
                                             {A + A * trans(A), true},
