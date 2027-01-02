@@ -234,6 +234,36 @@ TEST(FunctionRules, SignAbsProductsWithPowersOfTheirBase) {
     EXPECT_DOUBLE_EQ(at(s * pow(x, big) * y, -1.0), -0.5);
     EXPECT_DOUBLE_EQ(at(y * pow(x, big) * s, -1.0), -0.5);
   }
+  // A power of b whose exponent holds an inf or a nan leaves the base
+  // alone, as does a double exponent from 2^53 on, which is an integer.
+  // (sign(x)*abs(x) is x first, and x*pow(x,inf) merges in power_group.)
+  auto const value_at = [&](function_rule_holder const &e, double v) {
+    scalar_evaluator<double> ev;
+    ev.set(x, v);
+    ev.set(z, v);
+    ev.set(y, 1.0);
+    ev.set(q, 1.0);
+    return ev.apply(e);
+  };
+  auto const inf_c = make_scalar_constant(inf);
+  auto const minus_inf = make_scalar_constant(-inf);
+  std::vector<std::pair<function_rule_holder, function_rule_holder>> const kept{
+      {a, pow(x, inf_c)},
+      {a, pow(x, minus_inf)},
+      {s, a * pow(x, inf_c)},
+      {s, pow(x, c(1) + inf_c * q)},
+      {sign(z), pow(z, c(1) + inf_c * y)},
+      {abs(z), pow(z, c(-1) + inf_c * y)},
+      {s, pow(x, make_scalar_constant(1e20))}};
+  for (auto const &[f, g] : kept)
+    for (double const v : {-1.0, -0.5}) {
+      double const want = value_at(f, v) * value_at(g, v);
+      double const got = value_at(f * g, v);
+      if (std::isnan(want))
+        EXPECT_TRUE(std::isnan(got)) << to_string(f * g) << " at " << v;
+      else
+        EXPECT_EQ(got, want) << to_string(f * g) << " at " << v;
+    }
 }
 
 // sign(b)^-1 and |b|^-1 keep their pole at b = 0: the rule leaves the base.

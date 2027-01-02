@@ -833,18 +833,41 @@ private:
     std::vector<std::pair<expr_holder_t, std::int64_t>> sign_poles{};
   };
 
-  // Whether f is real only for b >= 0: a finite number exponent that is no
-  // integer. b^inf and b^-inf are real for b < 0 too.
+  // A number that is no integer: an exact one, or a finite double d with
+  // trunc(d) != d (a double from 2^53 on is an integer, as the evaluator
+  // reads it).
+  static bool non_integer_number(scalar_number const &c) {
+    if (is_exact(c))
+      return !is_integer(c);
+    auto const *d = std::get_if<double>(&c.raw());
+    return d && std::isfinite(*d) && std::trunc(*d) != *d;
+  }
+
+  // Whether f is real only for b >= 0: a power of b to a number that is no
+  // integer, or an integer power of one. b^inf and b^-inf are real for b < 0
+  // too.
   static bool nonnegative_only(expr_holder_t const &f) {
-    if (!group::restricted(f))
+    if (!group::view::is_power(f))
       return false;
-    auto const *e = &f;
-    while (group::view::is_power(*e)) {
-      if (auto const c = group::view::numeric_exponent(*e); c && !is_finite(*c))
-        return false;
-      e = &group::view::base(*e);
-    }
-    return true;
+    if (auto const c = group::view::numeric_exponent(f))
+      if (non_integer_number(*c))
+        return true;
+    auto const *p = as<pow_type>(f);
+    if (!p || !group::view::is_power(p->expr_lhs()))
+      return false;
+    auto const n = Traits::try_numeric(p->expr_rhs());
+    auto const a = group::view::numeric_exponent(p->expr_lhs());
+    return n && a && is_integer_exponent_number(*n) && non_integer_number(*a);
+  }
+
+  // Whether an exponent of f, at any depth, holds an inf or a nan.
+  static bool nonfinite_exponent(expr_holder_t const &f) {
+    for (auto const *e = &f; group::view::is_power(*e);
+         e = &group::view::base(*e))
+      if (auto const *pw = as<pow_type>(*e);
+          pw && holds_nonfinite_number(pw->expr_rhs()))
+        return true;
+    return false;
   }
 
   // Whether b is known not to be 0.
@@ -959,6 +982,10 @@ private:
     std::vector<expr_holder_t> powers;
     for (auto const &[key, f] : m_factors)
       if (same_term(group::base_of(f), b)) {
+        // A power to an exponent that holds an inf or a nan leaves the base
+        // alone: its value at b < 0 is not read from its form.
+        if (nonfinite_exponent(f))
+          return std::nullopt;
         powers.push_back(f);
         restricted = restricted || nonnegative_only(f);
         p.keys.push_back(key);
