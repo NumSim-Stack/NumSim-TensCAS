@@ -161,7 +161,7 @@ through its builder.
   `docs/definedness.md`, #607): `skew(A-log(B))` is `skew(A)`, `skew(A+sym(B))`
   is `skew(A)`, and `sym(A+sym(B))` is `sym(A)+sym(B)`. So every order of
   building and substituting gives one form: `substitute(skew(A+X), X, log(B))`
-  is `skew(A+log(B))`, which is `skew(A)`.
+  is `skew(A)`, as `skew(A+log(B))` is.
 - The pair rule joins the projections of one argument through the builder of
   the joined projection, so `vol(S)+dev(S)` is `S` for a symmetric `S`, as
   `sym(S)` is, and it reads a bare projector as the contraction with the

@@ -310,9 +310,12 @@ TYPED_TEST(ProjectionOfASumTest, DerivativesWithATermInASubspaceJoin) {
   constexpr auto dim = TestFixture::dim;
   auto const I4 = make_expression<identity_tensor>(dim, std::size_t{4});
   EXPECT_EQ(P_sym(dim) + P_skew(dim), I4);
+  EXPECT_EQ(P_skew(dim) + P_sym(dim), I4);
   EXPECT_EQ(P_vol(dim) + P_devi(dim), P_sym(dim));
+  EXPECT_EQ(P_devi(dim) + P_vol(dim), P_sym(dim));
   EXPECT_EQ(-P_sym(dim) - P_skew(dim), -I4);
   EXPECT_EQ(diff(sym(A), A) + diff(skew(A), A), diff(A, A));
+  EXPECT_EQ(diff(skew(A), A) + diff(sym(A), A), diff(A, A));
 }
 
 // skew(log(B)) folds to zero, so skew(A-log(B)) is skew(A) and drops log(B),
@@ -346,8 +349,10 @@ TYPED_TEST(ProjectionOfASumTest, SubstitutionIntoASumIsOrderIndependent) {
     EXPECT_EQ(substitute(substitute(P(X + Y), X, A), Y, L), built) << name;
     EXPECT_EQ(substitute(substitute(P(X + Y), Y, L), X, A), built) << name;
     EXPECT_EQ(substitute(P(A + X), X, sym(C)), P(A + sym(C))) << name;
+    EXPECT_EQ(substitute(P(A - X), X, L), P(A - L)) << name;
   }
   EXPECT_EQ(substitute(skew(A + X), X, L), skew(A));
+  EXPECT_EQ(substitute(skew(A + make_scalar_constant(2) * X), X, L), skew(A));
   EXPECT_EQ(substitute(sym(X) + skew(X), X, A + L), A + L);
   EXPECT_EQ(substitute(sym(A + X) + skew(A + X), X, L), A + L);
 }
