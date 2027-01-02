@@ -57,9 +57,9 @@ numeric_assumption_manager one_facts() {
   return m;
 }
 
-// As scalar_constant::annotate_from_value: a complex value has no facts; an
-// exact integer is an integer, another exact value rational, and zero (any
-// spelling) both.
+// As scalar_constant::annotate_from_value: a complex value, inf, -inf and NaN
+// have no facts; an exact integer is an integer, another exact value rational,
+// and zero (any spelling) both.
 numeric_assumption_manager constant_facts(scalar_constant const &v) {
   numeric_assumption_manager m;
   bool is_int = is_integer(v.value());
@@ -80,7 +80,8 @@ numeric_assumption_manager constant_facts(scalar_constant const &v) {
         }
       },
       v.value().raw());
-  if (is_complex)
+  auto const *d = std::get_if<double>(&v.value().raw());
+  if (is_complex || (d && !std::isfinite(*d)))
     return m;
 
   m.insert(real_tag{});
