@@ -1637,6 +1637,53 @@ TEST(NonFiniteNumber, FunctionsOfInfOrNaNAreTheirCResult) {
   EXPECT_FALSE(t2s_traits::try_numeric(atanh(tc(-inf))));
 }
 
+// 1+inf is inf, but x*x^inf is not x^inf for x < 0: a power with a non-finite
+// exponent meets no other power of its base, in any order of the factors.
+TEST(NonFiniteNumber, NonFiniteExponentMergesWithNoOtherPower) {
+  using namespace nonfinite_test;
+  auto x = make_expression<scalar>("x");
+  auto const up = pow(x, c(inf));
+  auto const down = pow(x, c(-inf));
+  struct row {
+    scalar_holder e;
+    double at;
+    double want;
+  };
+  for (auto const &[e, at, want] : {
+           row{x * up, -1.0, -1.0},
+           row{x * down, -1.0, -1.0},
+           row{x * down, -0.5, -inf},
+           row{up * x, -1.0, -1.0},
+           row{down * x, -0.5, -inf},
+           row{sign(x) * abs(x) * up, -1.0, -1.0},
+           row{pow(x, 3) * up, -1.0, -1.0},
+           row{up / x, -1.0, -1.0},
+           row{pow(x, c(nan)) * x, 2.0, nan},
+       })
+    expect_ieee(eval(e, x, at), want, str(e) + " at " + std::to_string(at));
+  EXPECT_EQ(str(x * up), "x*pow(x,inf)");
+  EXPECT_EQ(str(x * down), "x/pow(x,inf)");
+  EXPECT_EQ(x * up, up * x);
+  EXPECT_EQ(str(up * x), str(x * up));
+  EXPECT_EQ(sign(x) * abs(x) * up, x * up);
+  EXPECT_NE(x * up, up);
+  EXPECT_NE(x * down, down);
+  // the finite powers next to it still merge with each other
+  EXPECT_EQ(x * up * x, pow(x, 2) * up);
+  EXPECT_EQ(str(x * up * x), "pow(x,2)*pow(x,inf)");
+  // equal factors are counted, as written
+  EXPECT_EQ(up * x * up, x * (up * up));
+  expect_ieee(eval(up * up, x, -1.0), 1.0, "up*up");
+  expect_ieee(eval(up * down, x, -0.5), nan, "up*down");
+  // the tensor-to-scalar powers alike
+  auto A = make_expression<tensor>("A", 3, 2);
+  auto const t = trace(A);
+  auto const t_up = pow(t, c(inf));
+  EXPECT_NE(t * t_up, t_up);
+  EXPECT_EQ(t * t_up, t_up * t);
+  EXPECT_EQ(str(t * t_up), "tr(A)*pow(tr(A),inf)");
+}
+
 } // namespace numsim::tenscas
 
 #endif // NONFINITENUMBERTEST_H
