@@ -191,8 +191,8 @@ TEST(FunctionRules, SignAbsProductsWithPowersOfTheirBase) {
   EXPECT_EQ(sign(z) / z, abs(z) / pow(z, c(2)));
   EXPECT_EQ(pow(sign(z), c(2)) * pow(z, y), pow(z, y));
 
-  // The exponent taken down by one has no bound: sign(z)*z^k at the least
-  // int64 k is |z|*z^(k-1), a wider exact integer.
+  // The exponent moved by one has no bound: |z|*z^(k-1) at the least int64 k
+  // is sign(z)*z^k, from a wider exact integer.
   auto const least = scalar_number{std::numeric_limits<std::int64_t>::min()};
   EXPECT_EQ(sign(z) * pow(z, make_scalar_constant(least)),
             abs(z) * pow(z, make_scalar_constant(least - scalar_number{1})));
@@ -264,6 +264,43 @@ TEST(FunctionRules, SignAbsProductsWithPowersOfTheirBase) {
       else
         EXPECT_EQ(got, want) << to_string(f * g) << " at " << v;
     }
+}
+
+// For a nonzero z, sign(z)*z^k with k <= -1 keeps its sign: sign(z)/z is 0
+// at z = +-inf, where abs(z)/pow(z,2) is inf/inf.
+TEST(FunctionRules, SignOverPowersOfANonzeroBaseAtInfinity) {
+  auto [y, z] = make_scalar_variable("y", "z");
+  z.assumption(nonzero{});
+  auto const c = [](std::int64_t k) {
+    return make_scalar_constant(scalar_number{k});
+  };
+  auto const sz = sign(z), az = abs(z);
+  double const inf = std::numeric_limits<double>::infinity();
+  // Factors, so each form is also built in the other order.
+  std::vector<std::vector<function_rule_holder>> const forms{
+      {sz, pow(z, c(-1))}, {sz, pow(z, c(-2))}, {sz, pow(z, c(-3))},
+      {az, pow(z, c(-2))}, {az, pow(z, c(-3))}, {y, sz, pow(z, c(-1))}};
+  for (auto const &f : forms) {
+    function_rule_holder e = f.front(), r = f.back();
+    for (std::size_t i = 1; i < f.size(); ++i)
+      e = e * f[i];
+    for (std::size_t i = f.size() - 1; i-- > 0;)
+      r = r * f[i];
+    EXPECT_EQ(e, r) << to_string(e) << " vs " << to_string(r);
+    for (double const v : {-2.0, -0.5, 0.5, 2.0, -inf, inf}) {
+      scalar_evaluator<double> ev;
+      ev.set(z, v);
+      ev.set(y, 0.8189722278108631);
+      double want = 1.0;
+      for (auto const &g : f)
+        want *= ev.apply(g);
+      // Where the factors give inf*0 a value may be gained, never lost.
+      if (std::isfinite(want)) {
+        EXPECT_NEAR(ev.apply(e), want, 1e-12 * std::max(1.0, std::abs(want)))
+            << to_string(e) << " at " << v;
+      }
+    }
+  }
 }
 
 // sign(b)^-1 and |b|^-1 keep their pole at b = 0: the rule leaves the base.

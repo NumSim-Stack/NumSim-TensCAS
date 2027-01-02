@@ -1084,9 +1084,10 @@ private:
       return !nonzero(p.base);
     if (!is_exact(*c) || !is_integer_exponent_number(*c))
       return false;
-    // |b|/b stays for a b that may be 0 and is sign(b) for a nonzero one.
+    // |b|/b stays for a b that may be 0 and is sign(b) for a nonzero one;
+    // |b|*b^c for c <= -2 is sign(b)*b^(c+1).
     return !numeric_less(*c, scalar_number{1}) ||
-           (is_one(-*c) != nonzero(p.base));
+           (is_one(-*c) && !nonzero(p.base));
   }
 
   // Whether a power f of b is 0 at b = 0: one with a b to give up, or a
@@ -1100,7 +1101,8 @@ private:
   }
 
   // f/b for a power f of b with a b to give up: b itself, b^k for an integer
-  // k >= 2 (any k for a nonzero b), or b^E with a whole part >= 1 where
+  // k >= 2 (for a nonzero b too: sign(b)/b is 0 at b = ±inf, abs(b)/b^2 is
+  // not), or b^E with a whole part >= 1 where
   // b^(E-1) has a value at b = 0 exactly where b^E has (E-1 >= 0, b nonzero,
   // or a pole next to it).
   static std::optional<expr_holder_t>
@@ -1119,7 +1121,7 @@ private:
         return std::nullopt;
       if (*c == one_of_kind(*c))
         return Traits::make_constant(*c - one_of_kind(*c));
-      if (!known_nonzero && numeric_less(*c, scalar_number{2}))
+      if (numeric_less(*c, scalar_number{2}))
         return std::nullopt;
       return pow(b, Traits::make_constant(*c - one_of_kind(*c)));
     }
