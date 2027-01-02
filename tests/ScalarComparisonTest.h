@@ -17,7 +17,11 @@
 #include "gtest/gtest.h"
 #include <numsim_tenscas/core/contains_expression.h>
 #include <numsim_tenscas/core/substitute.h>
+#include <numsim_tenscas/scalar/visitors/scalar_assumption_propagator.h>
 #include <numsim_tenscas/scalar/visitors/scalar_substitution.h>
+
+#include <array>
+#include <limits>
 
 namespace numsim::tenscas {
 
@@ -446,6 +450,95 @@ TEST(ScalarComparison, ContainsFindsOperands) {
   EXPECT_TRUE(contains_expression(lt(x, y), x));
   EXPECT_TRUE(contains_expression(lt(x, y), y));
   EXPECT_FALSE(contains_expression(lt(x, y), z));
+}
+
+// --- 10. An operand holding inf or NaN: the node may be NaN, so no fact.
+
+namespace comparison_nonfinite_test {
+
+// The facts of e by both routes: lazy inference and the propagator.
+inline std::array<numeric_assumption_manager, 2> both_facts(expr_t const &e) {
+  infer_assumptions(e);
+  return {e.get().assumptions(), propagate_assumptions(e)};
+}
+
+inline void expect_no_fact(expr_t const &e) {
+  for (auto const &facts : both_facts(e)) {
+    EXPECT_FALSE(facts.contains(real_tag{})) << to_string(e);
+    EXPECT_FALSE(facts.contains(integer{})) << to_string(e);
+    EXPECT_FALSE(facts.contains(nonnegative{})) << to_string(e);
+    EXPECT_FALSE(facts.contains(nonpositive{})) << to_string(e);
+    EXPECT_FALSE(facts.contains(positive{})) << to_string(e);
+    EXPECT_FALSE(facts.contains(negative{})) << to_string(e);
+    EXPECT_FALSE(facts.contains(nonzero{})) << to_string(e);
+  }
+  EXPECT_FALSE(is_nonnegative(e)) << to_string(e);
+  EXPECT_FALSE(is_positive(e)) << to_string(e);
+  EXPECT_FALSE(is_nonpositive(e)) << to_string(e);
+  EXPECT_FALSE(is_negative(e)) << to_string(e);
+}
+
+inline expr_t number(double v) { return make_scalar_constant(v); }
+
+constexpr double inf = std::numeric_limits<double>::infinity();
+
+} // namespace comparison_nonfinite_test
+
+// gt(inf*u, 1) and heaviside(inf*u) are NaN at u = 0, and nan > x is nan.
+TEST(ScalarComparison, NonfiniteOperandGivesNoFact) {
+  using namespace comparison_nonfinite_test;
+  auto [u, y] = make_scalar_variable("u", "y");
+  auto const one = make_scalar_constant(1);
+  for (double const v : {inf, -inf}) {
+    auto const w = number(v) * u;
+    for (auto const &e :
+         {gt(w, one), lt(w, one), ge(w, one), le(w, one), eq(w, one),
+          ne(w, one), gt(one, w), le(y, w), heaviside(w), gt(exp(w), y)})
+      expect_no_fact(e);
+  }
+  // a finite operand keeps the indicator facts
+  for (auto const &e : {gt(2 * u, one), heaviside(2 * u), ne(u, y)}) {
+    for (auto const &facts : both_facts(e)) {
+      EXPECT_TRUE(facts.contains(real_tag{})) << to_string(e);
+      EXPECT_TRUE(facts.contains(integer{})) << to_string(e);
+      EXPECT_TRUE(facts.contains(nonnegative{})) << to_string(e);
+    }
+  }
+}
+
+// x > 0 does not make x*heaviside(inf*u) nonnegative: it is NaN at u = 0.
+TEST(ScalarComparison, ProductWithANonfiniteIndicatorHasNoSign) {
+  using namespace comparison_nonfinite_test;
+  auto [x, u] = make_scalar_variable("cmp_nonfinite_x", "u");
+  x.assumption(positive{});
+  expect_no_fact(x * heaviside(number(inf) * u));
+  expect_no_fact(x * gt(number(inf) * u, make_scalar_constant(1)));
+  auto const finite = x * heaviside(2 * u);
+  EXPECT_TRUE(is_nonnegative(finite));
+  EXPECT_TRUE(propagate_assumptions(finite).contains(nonnegative{}));
+}
+
+// max(inf*u, 1) and min(inf*u, -1) are NaN at u = 0: the evaluator carries a
+// NaN operand through, so the other operand's sign decides nothing.
+TEST(ScalarComparison, MaxMinOfANonfiniteOperandGiveNoFact) {
+  using namespace comparison_nonfinite_test;
+  auto [x, u] = make_scalar_variable("cmp_nonfinite_x", "u");
+  x.assumption(positive{});
+  auto const one = make_scalar_constant(1);
+  auto const minus_one = make_scalar_constant(-1);
+  for (double const v : {inf, -inf}) {
+    auto const w = number(v) * u;
+    for (auto const &e :
+         {max(w, one), max(one, w), max(w, x), min(w, minus_one),
+          min(minus_one, w), min(w, -x), max(exp(w), one), x * max(w, one)})
+      expect_no_fact(e);
+  }
+  // finite operands keep the rule
+  EXPECT_TRUE(is_positive(max(2 * u, one)));
+  EXPECT_TRUE(propagate_assumptions(max(2 * u, one)).contains(positive{}));
+  EXPECT_TRUE(is_negative(min(2 * u, minus_one)));
+  EXPECT_TRUE(
+      propagate_assumptions(min(2 * u, minus_one)).contains(negative{}));
 }
 
 } // namespace numsim::tenscas
