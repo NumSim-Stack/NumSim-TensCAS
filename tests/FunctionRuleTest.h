@@ -6,9 +6,12 @@
 #include "numsim_tenscas/scalar/visitors/scalar_evaluator.h"
 #include "gtest/gtest.h"
 
+#include <algorithm>
 #include <cmath>
 #include <concepts>
+#include <cstdint>
 #include <functional>
+#include <limits>
 #include <map>
 #include <string>
 #include <utility>
@@ -109,6 +112,195 @@ TEST(FunctionRules, SignAbsProductsHaveOneForm) {
       }
   // A negative or non-integer power of x keeps the factors apart.
   EXPECT_EQ(to_string(s / x), "sign(x)/x");
+}
+
+// sign(b)^m*|b|^n with powers of b of any exponent has one form for every
+// order and bracketing, with the value of the product wherever it has one
+// and no value at b = 0 where it has none.
+TEST(FunctionRules, SignAbsProductsWithPowersOfTheirBase) {
+  auto [x, y, q, z] = make_scalar_variable("x", "y", "q", "z");
+  q.assumption(nonnegative{});
+  z.assumption(nonzero{});
+  auto const c = [](std::int64_t a, std::int64_t b = 1) {
+    return make_scalar_constant(scalar_number{a, b});
+  };
+  // The sets of three whose forms depend on the order, for base b.
+  auto const dependent = [&](function_rule_holder const &b) {
+    function_rule_holder const sb = sign(b);
+    std::vector<function_rule_holder> const pool{sb,
+                                                 abs(b),
+                                                 b,
+                                                 pow(b, c(2)),
+                                                 pow(b, c(-1)),
+                                                 pow(b, c(-2)),
+                                                 pow(b, c(1, 2)),
+                                                 pow(b, y),
+                                                 pow(b, q),
+                                                 pow(b, q + c(1)),
+                                                 pow(sb, c(2)),
+                                                 y};
+    auto const value = [&](function_rule_holder const &e, double v) {
+      scalar_evaluator<double> ev;
+      ev.set(b, v);
+      ev.set(y, 0.8189722278108631);
+      ev.set(q, 0.37);
+      return ev.apply(e);
+    };
+    int count = 0;
+    for (std::size_t i = 0; i < pool.size(); ++i)
+      for (std::size_t j = i; j < pool.size(); ++j)
+        for (std::size_t k = j; k < pool.size(); ++k) {
+          auto const &p = pool[i], &r = pool[j], &t = pool[k];
+          auto const ref = (p * r) * t;
+          bool one = true;
+          for (auto const &e : {p * (r * t), (r * p) * t, r * (t * p),
+                                (t * r) * p, t * (p * r), (p * t) * r})
+            one = one && e == ref;
+          count += one ? 0 : 1;
+          for (double const v : {-1.3, 0.0, 0.7}) {
+            if (b == z && v == 0.0)
+              continue;
+            double const want = value(p, v) * value(r, v) * value(t, v);
+            double const got = value(ref, v);
+            if (std::isfinite(want))
+              EXPECT_NEAR(got, want, 1e-12 * std::max(1.0, std::abs(want)))
+                  << to_string(ref) << " at " << v;
+            else
+              EXPECT_FALSE(std::isfinite(got)) << to_string(ref) << " at " << v;
+          }
+        }
+    return count;
+  };
+  EXPECT_EQ(dependent(x), 0);
+  // sign(z)^2 next to no power of z, such as z*z^-1*sign(z)^2, stays for a
+  // nonzero z: it is 1, which no rule gives yet (#682).
+  EXPECT_LE(dependent(z), 3);
+
+  function_rule_holder const s = sign(x), a = abs(x);
+  // The one forms: an abs takes a b from the powers, a root makes b >= 0.
+  EXPECT_EQ(s * x * pow(x, y), a * pow(x, y));
+  EXPECT_EQ(s * a * pow(x, y), x * pow(x, y));
+  EXPECT_EQ(s * pow(x, q + c(1)), a * pow(x, q));
+  EXPECT_EQ(s * pow(x, c(1, 2)), pow(x, c(1, 2)));
+  EXPECT_EQ(a * pow(x, c(1, 2)), pow(x, c(3, 2)));
+  EXPECT_EQ(a * pow(x, c(-2)), s / x);
+  EXPECT_EQ(pow(s, c(2)) / x, pow(x, c(-1)));
+  EXPECT_EQ(to_string(s * x / x), "abs(x)/x");
+  EXPECT_EQ(to_string(s * pow(x, y)), "pow(x,y)*sign(x)");
+  EXPECT_EQ(to_string(pow(s, c(2)) * pow(x, y)), "pow(x,y)*pow(sign(x),2)");
+  EXPECT_EQ(sign(z) / z, abs(z) / pow(z, c(2)));
+  EXPECT_EQ(pow(sign(z), c(2)) * pow(z, y), pow(z, y));
+
+  // The exponent moved by one has no bound: |z|*z^(k-1) at the least int64 k
+  // is sign(z)*z^k, from a wider exact integer.
+  auto const least = scalar_number{std::numeric_limits<std::int64_t>::min()};
+  EXPECT_EQ(sign(z) * pow(z, make_scalar_constant(least)),
+            abs(z) * pow(z, make_scalar_constant(least - scalar_number{1})));
+  // A double exponent stays a double, whichever factors meet first.
+  auto const two = make_scalar_constant(2.0);
+  EXPECT_EQ((a * pow(x, two)) * a, (a * a) * pow(x, two));
+  EXPECT_EQ(to_string((a * pow(x, two)) * a), "pow(x,4.0)");
+  EXPECT_EQ(to_string(pow(s, two) * pow(x, y)), "pow(x,y)*pow(sign(x),2.0)");
+  // A power of |b| other than |b|^n stays as it is and merges with |b|, in
+  // every order.
+  auto const same_in_every_order = [](function_rule_holder const &p,
+                                      function_rule_holder const &r,
+                                      function_rule_holder const &t) {
+    auto const ref = (p * r) * t;
+    for (auto const &e : {p * (r * t), (r * p) * t, r * (t * p), (t * r) * p,
+                          t * (p * r), (p * t) * r})
+      if (e != ref)
+        return false;
+    return true;
+  };
+  EXPECT_TRUE(same_in_every_order(s, x, pow(a, c(3, 2))));
+  EXPECT_TRUE(same_in_every_order(s, x, pow(a, q + c(1))));
+  EXPECT_TRUE(same_in_every_order(sqrt(x), pow(a, c(-1, 2)), pow(a, y)));
+  EXPECT_TRUE(same_in_every_order(pow(x, c(-1)), pow(a, c(3, 2)),
+                                  pow(a, two * c(3, 4))));
+  EXPECT_EQ(to_string(s * x * pow(a, c(3, 2))), "pow(abs(x),5/2)");
+
+  // b^inf and b^-inf are real for b < 0 too, so they let no sign or abs go.
+  double const inf = std::numeric_limits<double>::infinity();
+  auto const at = [&](function_rule_holder const &e, double v) {
+    scalar_evaluator<double> ev;
+    ev.set(x, v);
+    ev.set(y, 0.5);
+    return ev.apply(e);
+  };
+  for (double const k : {inf, -inf}) {
+    auto const big = make_scalar_constant(k);
+    EXPECT_TRUE(std::isnan(at(sqrt(x) * s * pow(a, big), -1.0)));
+    EXPECT_DOUBLE_EQ(at(s * pow(x, big) * y, -1.0), -0.5);
+    EXPECT_DOUBLE_EQ(at(y * pow(x, big) * s, -1.0), -0.5);
+  }
+  // A power of b whose exponent holds an inf or a nan leaves the base
+  // alone, as does a double exponent from 2^53 on, which is an integer.
+  // (sign(x)*abs(x) is x first, and x*pow(x,inf) merges in power_group.)
+  auto const value_at = [&](function_rule_holder const &e, double v) {
+    scalar_evaluator<double> ev;
+    ev.set(x, v);
+    ev.set(z, v);
+    ev.set(y, 1.0);
+    ev.set(q, 1.0);
+    return ev.apply(e);
+  };
+  auto const inf_c = make_scalar_constant(inf);
+  auto const minus_inf = make_scalar_constant(-inf);
+  std::vector<std::pair<function_rule_holder, function_rule_holder>> const kept{
+      {a, pow(x, inf_c)},
+      {a, pow(x, minus_inf)},
+      {s, a * pow(x, inf_c)},
+      {s, pow(x, c(1) + inf_c * q)},
+      {sign(z), pow(z, c(1) + inf_c * y)},
+      {abs(z), pow(z, c(-1) + inf_c * y)},
+      {s, pow(x, make_scalar_constant(1e20))}};
+  for (auto const &[f, g] : kept)
+    for (double const v : {-1.0, -0.5}) {
+      double const want = value_at(f, v) * value_at(g, v);
+      double const got = value_at(f * g, v);
+      if (std::isnan(want))
+        EXPECT_TRUE(std::isnan(got)) << to_string(f * g) << " at " << v;
+      else
+        EXPECT_EQ(got, want) << to_string(f * g) << " at " << v;
+    }
+}
+
+// For a nonzero z, sign(z)*z^k with k <= -1 keeps its sign: sign(z)/z is 0
+// at z = +-inf, where abs(z)/pow(z,2) is inf/inf.
+TEST(FunctionRules, SignOverPowersOfANonzeroBaseAtInfinity) {
+  auto [y, z] = make_scalar_variable("y", "z");
+  z.assumption(nonzero{});
+  auto const c = [](std::int64_t k) {
+    return make_scalar_constant(scalar_number{k});
+  };
+  auto const sz = sign(z), az = abs(z);
+  double const inf = std::numeric_limits<double>::infinity();
+  // Factors, so each form is also built in the other order.
+  std::vector<std::vector<function_rule_holder>> const forms{
+      {sz, pow(z, c(-1))}, {sz, pow(z, c(-2))}, {sz, pow(z, c(-3))},
+      {az, pow(z, c(-2))}, {az, pow(z, c(-3))}, {y, sz, pow(z, c(-1))}};
+  for (auto const &f : forms) {
+    function_rule_holder e = f.front(), r = f.back();
+    for (std::size_t i = 1; i < f.size(); ++i)
+      e = e * f[i];
+    for (std::size_t i = f.size() - 1; i-- > 0;)
+      r = r * f[i];
+    EXPECT_EQ(e, r) << to_string(e) << " vs " << to_string(r);
+    for (double const v : {-2.0, -0.5, 0.5, 2.0, -inf, inf}) {
+      scalar_evaluator<double> ev;
+      ev.set(z, v);
+      ev.set(y, 0.8189722278108631);
+      double want = 1.0;
+      for (auto const &g : f)
+        want *= ev.apply(g);
+      // Where the factors give inf*0 a value may be gained, never lost.
+      if (std::isfinite(want)) {
+        EXPECT_NEAR(ev.apply(e), want, 1e-12 * std::max(1.0, std::abs(want)))
+            << to_string(e) << " at " << v;
+      }
+    }
+  }
 }
 
 // sign(b)^-1 and |b|^-1 keep their pole at b = 0: the rule leaves the base.
