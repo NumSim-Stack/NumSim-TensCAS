@@ -37,6 +37,7 @@ public:
 
   auto apply(expression_holder<tensor_expression> const &expr,
              Precedence parent_precedence = Precedence::None) {
+    auto const call = this->print_call();
     if (!expr.is_valid()) {
       m_out << "<invalid>";
       return;
@@ -439,6 +440,7 @@ public:
 private:
   auto apply(expression_holder<scalar_expression> const &expr,
              Precedence parent_precedence = Precedence::None) {
+    auto const call = this->print_call();
     scalar_latex_printer<StreamType> printer(m_out, m_config, this->m_order);
     printer.apply(expr, parent_precedence);
   }

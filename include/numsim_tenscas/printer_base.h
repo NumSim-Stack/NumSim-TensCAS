@@ -33,7 +33,10 @@ public:
   // would otherwise pad only the first token of the expression. The width
   // is taken here, so also by a printer that never prints.
   printer_base(StreamType &out, print_order const &order)
-      : m_out(out), m_order(order) {
+      : m_out(out), m_session(order),
+        m_order(dynamic_cast<detail::print_session const *>(&order)
+                    ? order
+                    : m_session) {
     m_out.width(0);
   }
 
@@ -44,6 +47,11 @@ public:
   }
 
 protected:
+  // Held by each apply: the cache of the order lasts for the outermost one.
+  [[nodiscard]] detail::print_session::scope print_call() noexcept {
+    return detail::print_session::scope{m_session};
+  }
+
   // The terms of a sum and the factors of a product in print order; ties
   // keep the stored order.
   template <std::ranges::input_range Range>
@@ -122,6 +130,9 @@ protected:
   }
 
   StreamType &m_out;
+  // The printers this one creates get m_order, its session or the one it was
+  // given, so a print has one cache.
+  detail::print_session m_session;
   print_order const &m_order;
 
   bool m_first_term{true};

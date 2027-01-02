@@ -26,6 +26,7 @@ template <typename StreamType>
 void tensor_latex_printer<StreamType>::apply(
     expression_holder<tensor_to_scalar_expression> const &expr,
     Precedence parent_precedence) {
+  auto const call = this->print_call();
   tensor_to_scalar_latex_printer<StreamType> p(m_out, m_config, this->m_order);
   p.apply(expr, parent_precedence);
 }

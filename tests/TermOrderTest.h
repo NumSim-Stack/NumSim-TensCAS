@@ -2,6 +2,7 @@
 #define TERMORDERTEST_H
 
 #include "numsim_tenscas/numsim_tenscas.h"
+#include "numsim_tenscas/scalar/visitors/scalar_latex_printer.h"
 #include "gtest/gtest.h"
 #include <sstream>
 #include <string>
@@ -206,6 +207,68 @@ TEST(TermOrder, DoubleDegreesSumInAFixedOrder) {
         "pow(w,0.1)+pow(x,0.2)*pow(y,0.5)/pow(z,0.6)");
   check(pow(x, 0.3) * pow(y, 0.7) / pow(z, 0.7), 0.3,
         "pow(x,0.3)*pow(y,0.7)/pow(z,0.7)+pow(w,0.3)");
+}
+
+// One print reads the degree of each node once, however deep the nesting:
+// twice the levels of a Horner polynomial take about twice the reads.
+TEST(TermOrder, OnePrintReadsEachNodeOnce) {
+  auto const reads = [](int levels) {
+    auto [x] = make_scalar_variable("x");
+    auto e = make_expression<scalar>("a");
+    for (int i = 0; i < levels; ++i)
+      e = make_expression<scalar>("a" + std::to_string(i)) + x * e;
+    auto const before = detail::structural_degree_visits();
+    EXPECT_FALSE(to_string(e).empty());
+    return detail::structural_degree_visits() - before;
+  };
+  auto const half = reads(40);
+  EXPECT_LE(reads(80), 2 * half + 4);
+}
+
+// The printers of the other domains that one print creates share its cache.
+TEST(TermOrder, OnePrintSharesItsCacheAcrossDomains) {
+  auto const reads = [](int levels) {
+    auto [A, B] = tensors();
+    auto e = A + B;
+    for (int i = 0; i < levels; ++i)
+      e = trace(e) * A + B;
+    auto const before = detail::structural_degree_visits();
+    EXPECT_FALSE(to_string(e).empty());
+    return detail::structural_degree_visits() - before;
+  };
+  auto const half = reads(20);
+  EXPECT_LE(reads(40), 2 * half + 8);
+}
+
+// A printer used for many prints keeps no node after each of them.
+TEST(TermOrder, APrinterReleasesTheNodesAfterEachPrint) {
+  std::stringstream os;
+  scalar_printer<std::stringstream> scalars(os);
+  tensor_to_scalar_printer<std::stringstream> t2s(os);
+  tensor_printer<std::stringstream> tensor_out(os);
+  scalar_latex_printer<std::stringstream> latex(
+      os, latex_config::default_config(), default_print_order());
+  auto const print_and_drop = [](auto &printer, auto make) {
+    std::weak_ptr<expression> node;
+    {
+      auto [x] = make_scalar_variable("x");
+      node = x.data();
+      printer.apply(make(x));
+    }
+    return node.expired();
+  };
+  auto [A, B] = tensors();
+  for (int i = 0; i < 3; ++i) {
+    auto const scalar_sum = [](auto const &x) { return sin(x) + pow(x, 2); };
+    EXPECT_TRUE(print_and_drop(scalars, scalar_sum));
+    EXPECT_TRUE(print_and_drop(latex, scalar_sum));
+    EXPECT_TRUE(print_and_drop(t2s, [&A = A, &B = B](auto const &x) {
+      return x * trace(A) + det(x * A + B);
+    }));
+    EXPECT_TRUE(print_and_drop(tensor_out, [&A = A, &B = B](auto const &x) {
+      return x * A + trace(x * B) * B;
+    }));
+  }
 }
 
 } // namespace numsim::tenscas

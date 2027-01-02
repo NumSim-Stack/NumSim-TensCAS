@@ -15,6 +15,7 @@ template <typename Stream>
 void scalar_latex_printer<Stream>::apply(
     expression_holder<scalar_expression> const &expr,
     Precedence parent_precedence) {
+  auto const call = this->print_call();
   if (!expr.is_valid()) {
     m_out << "<invalid>";
     return;
