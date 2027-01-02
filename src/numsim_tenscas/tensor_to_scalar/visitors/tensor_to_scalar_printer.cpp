@@ -12,6 +12,7 @@ template <typename Stream>
 void tensor_to_scalar_printer<Stream>::apply(
     expression_holder<tensor_expression> const &expr,
     Precedence parent_precedence) {
+  auto const call = this->print_call();
   tensor_printer<std::ostream> p(m_out, m_order);
   p.apply(expr, parent_precedence);
 }
@@ -20,6 +21,7 @@ template <typename Stream>
 void tensor_to_scalar_printer<Stream>::apply(
     expression_holder<scalar_expression> const &expr,
     Precedence parent_precedence) {
+  auto const call = this->print_call();
   scalar_printer<std::ostream> p(m_out, m_order);
   p.apply(expr, parent_precedence);
 }

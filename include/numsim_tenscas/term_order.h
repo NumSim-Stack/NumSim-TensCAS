@@ -60,8 +60,9 @@ public:
   using term_order<tensor_to_scalar_expression>::sort_factors;
   using term_order<tensor_expression>::sort_factors;
 
-  /// An order for one print that keeps what it reads of each node; null if
-  /// this order keeps nothing. A printer holds it and uses it instead.
+  /// An order that keeps what it reads of each node, for one printer on one
+  /// thread and one print; null if this order keeps nothing. A printer uses it
+  /// instead and drops it after the print. *this must outlive it.
   [[nodiscard]] virtual std::unique_ptr<print_order> for_one_print() const {
     return nullptr;
   }
@@ -133,6 +134,73 @@ public:
   void sort_factors(std::vector<expression_holder<tensor_to_scalar_expression>>
                         &factors) const override;
 };
+
+namespace detail {
+
+/// The order of one printer: forwards to the given order, or to its
+/// for_one_print(), made by the first sort and dropped with the print.
+class print_session final : public print_order {
+public:
+  explicit print_session(print_order const &order) noexcept : m_base(order) {}
+
+  /// Open for the length of one apply; the outermost one ends the print.
+  class scope {
+  public:
+    explicit scope(print_session &session) noexcept : m_session(session) {
+      ++m_session.m_depth;
+    }
+    ~scope() {
+      if (--m_session.m_depth == 0)
+        m_session.m_print.reset();
+    }
+    scope(scope const &) = delete;
+    scope &operator=(scope const &) = delete;
+
+  private:
+    print_session &m_session;
+  };
+
+  [[nodiscard]] bool
+  less(expression_holder<scalar_expression> const &lhs,
+       expression_holder<scalar_expression> const &rhs) const override;
+  [[nodiscard]] bool less(
+      expression_holder<tensor_to_scalar_expression> const &lhs,
+      expression_holder<tensor_to_scalar_expression> const &rhs) const override;
+  [[nodiscard]] bool
+  less(expression_holder<tensor_expression> const &lhs,
+       expression_holder<tensor_expression> const &rhs) const override;
+  [[nodiscard]] bool
+  less_factor(expression_holder<scalar_expression> const &lhs,
+              expression_holder<scalar_expression> const &rhs) const override;
+  [[nodiscard]] bool less_factor(
+      expression_holder<tensor_to_scalar_expression> const &lhs,
+      expression_holder<tensor_to_scalar_expression> const &rhs) const override;
+  [[nodiscard]] bool
+  less_factor(expression_holder<tensor_expression> const &lhs,
+              expression_holder<tensor_expression> const &rhs) const override;
+
+  void sort_terms(
+      std::vector<expression_holder<scalar_expression>> &terms) const override;
+  void sort_terms(std::vector<expression_holder<tensor_to_scalar_expression>>
+                      &terms) const override;
+  void sort_terms(
+      std::vector<expression_holder<tensor_expression>> &terms) const override;
+  void sort_factors(std::vector<expression_holder<scalar_expression>> &factors)
+      const override;
+  void sort_factors(std::vector<expression_holder<tensor_to_scalar_expression>>
+                        &factors) const override;
+  void sort_factors(std::vector<expression_holder<tensor_expression>> &factors)
+      const override;
+
+private:
+  [[nodiscard]] print_order const &current() const;
+
+  print_order const &m_base;
+  mutable std::unique_ptr<print_order> m_print;
+  int m_depth{0};
+};
+
+} // namespace detail
 
 /// The order printers use when none is given: a structural_term_order.
 [[nodiscard]] print_order const &default_print_order() noexcept;

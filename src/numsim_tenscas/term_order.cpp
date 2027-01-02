@@ -554,12 +554,18 @@ void fill_key(term_key &k, expression_holder<Base> const &e, key_cache &cache) {
 // The key of `e`, built on its first use. The reference stays valid.
 template <typename Base>
 term_key const &key_of(expression_holder<Base> const &e, key_cache &cache) {
-  auto const [it, added] = cache.keys<Base>().try_emplace(
-      e.is_valid() ? static_cast<void const *>(&e.get()) : nullptr);
+  auto &keys = cache.keys<Base>();
+  void const *const node{e.is_valid() ? &e.get() : nullptr};
+  auto const [it, added] = keys.try_emplace(node);
   auto &[holder, key] = it->second;
   if (added) {
-    holder = e;
-    fill_key(key, holder, cache);
+    try {
+      holder = e;
+      fill_key(key, holder, cache);
+    } catch (...) {
+      keys.erase(node); // no half-built key stays
+      throw;
+    }
   }
   return key;
 }
@@ -968,6 +974,60 @@ void hash_term_order::sort_factors(std::vector<scalar_h> &factors) const {
 }
 void hash_term_order::sort_factors(std::vector<t2s_h> &factors) const {
   sort_t2s(factors);
+}
+
+print_order const &detail::print_session::current() const {
+  if (!m_print)
+    m_print = m_base.for_one_print();
+  return m_print ? *m_print : m_base;
+}
+
+bool detail::print_session::less(scalar_h const &lhs,
+                                 scalar_h const &rhs) const {
+  return current().less(lhs, rhs);
+}
+bool detail::print_session::less_factor(scalar_h const &lhs,
+                                        scalar_h const &rhs) const {
+  return current().less_factor(lhs, rhs);
+}
+void detail::print_session::sort_terms(std::vector<scalar_h> &terms) const {
+  if (terms.size() > 1)
+    current().sort_terms(terms);
+}
+void detail::print_session::sort_factors(std::vector<scalar_h> &factors) const {
+  if (factors.size() > 1)
+    current().sort_factors(factors);
+}
+bool detail::print_session::less(t2s_h const &lhs, t2s_h const &rhs) const {
+  return current().less(lhs, rhs);
+}
+bool detail::print_session::less_factor(t2s_h const &lhs,
+                                        t2s_h const &rhs) const {
+  return current().less_factor(lhs, rhs);
+}
+void detail::print_session::sort_terms(std::vector<t2s_h> &terms) const {
+  if (terms.size() > 1)
+    current().sort_terms(terms);
+}
+void detail::print_session::sort_factors(std::vector<t2s_h> &factors) const {
+  if (factors.size() > 1)
+    current().sort_factors(factors);
+}
+bool detail::print_session::less(tensor_h const &lhs,
+                                 tensor_h const &rhs) const {
+  return current().less(lhs, rhs);
+}
+bool detail::print_session::less_factor(tensor_h const &lhs,
+                                        tensor_h const &rhs) const {
+  return current().less_factor(lhs, rhs);
+}
+void detail::print_session::sort_terms(std::vector<tensor_h> &terms) const {
+  if (terms.size() > 1)
+    current().sort_terms(terms);
+}
+void detail::print_session::sort_factors(std::vector<tensor_h> &factors) const {
+  if (factors.size() > 1)
+    current().sort_factors(factors);
 }
 
 print_order const &default_print_order() noexcept {
