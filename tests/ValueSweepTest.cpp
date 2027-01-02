@@ -963,7 +963,12 @@ budget_table const &budgets() {
     budget_table t;
     allow_widening(t, sorts::scalar, {11, 191, 324, 0});
     allow_widening(t, sorts::t2s, {0, 2, 6, 0});
-    allow_widening(t, sorts::tensor, {0, 1, 77, 0, 0});
+    // the dropped operand of the tensor holds five projections of a sum
+    // (#913, #607): skew is distributed over the terms, and skew of the
+    // symmetric sqrt or log folds to zero and drops it, so skew(sqrt(A)-A),
+    // skew(sqrt(B)-B), skew(A*A+sqrt(B)), skew(2*A-log(B)), skew(2*B-log(B))
+    // are defined where the operand is not
+    allow_widening(t, sorts::tensor, {0, 1, 82, 0, 0});
     allow_out_of_range(t, sorts::scalar, 0);
     allow_out_of_range(t, sorts::t2s, 0);
     allow_out_of_range(t, sorts::tensor, 0);

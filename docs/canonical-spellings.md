@@ -22,6 +22,7 @@ sweep pools, before it is merged.
 | `x^(1/2)` | `sqrt(x)` | `pow(x,1/2)` | factory rewrite of `pow`, plus a view in the power rules | #641 |
 | `det(A) A^(-T)` | `cof(A)` | `det(A)*inv(trans(A))`, `det(A)*trans(inv(A))` | none: the spellings differ at a singular `A` | #670 |
 | `c (a + b)` for a number `c` | `c*a + c*b` | `c*(a+b)` | factory rewrite of the product, plus the content of a sum factor | #709 |
+| `P(a + b)` for a projection `P` of `sym`, `skew`, `vol`, `dev` | `P(a) + P(b)` | `P(a+b)` | factory rewrite of the contraction `P:X` | #913 |
 
 ## `sqrt(x)` and `pow(x,1/2)`
 
@@ -120,8 +121,8 @@ tensor-to-scalar domain the number goes into a wrapped scalar term:
   is not distributed (`x*(y+z)` and `2*x*(y+z)` stay), and a zero is the zero
   rule of a product ([definedness](definedness.md)).
 - *Factor position.* A sum next to other factors, as the base of an integer
-  power, or as the argument of `abs`, `sign`, a projector, `inv`, `norm` or
-  `det`, gives its sign and its numeric content: the largest exact number of
+  power, or as the argument of `abs`, `sign`, `inv`, `norm` or `det`, gives
+  its sign and its numeric content: the largest exact number of
   which every coefficient is an integer multiple, read without building a node
   (`normal_form_traits::content`). `(2*x+4*y)*z` is `2*z*(x+2*y)`, and
   `inv(2*A-2*B)` is `(1/2)*inv(A-B)`.
@@ -140,3 +141,46 @@ tensor-to-scalar domain the number goes into a wrapped scalar term:
 - *Printer.* `2*(x+y)` prints as `2*x+2*y`; generated code has one more
   multiplication per term.
 
+
+## `P(a) + P(b)` and `P(a+b)` for a projection `P`
+
+**Choice.** A projection of a sum is the sum of the projected terms, for each
+of `sym`, `skew`, `vol` and `dev`: `sym(2*A+B)` is `2*sym(A)+sym(B)`. The
+contraction form `detail_ip::try_distribute_projector`
+(`tensor/tensor_functions.h`) builds it for the contraction `P:X` of a
+projector on rank-2 tensors with a sum `X` of any rank, so the derivative of a
+projection, `P:dX`, is distributed too. Each term is built by the builder of
+its projection, and the terms are joined as `operator+` joins them, in the
+order of the sum, as `trans(A+B)` is. Substitution rebuilds a projection
+through its builder.
+
+- A sum in a subspace keeps its rule: for `S = A+trans(A)`, `sym(S)` is `S` and
+  `skew(S)` is the zero tensor.
+- A term in a subspace is projected like any other. Where the projection
+  annihilates its subspace it folds to zero and drops (the named exception of
+  `docs/definedness.md`, #607): `skew(A-log(B))` is `skew(A)`, `skew(A+sym(B))`
+  is `skew(A)`, and `sym(A+sym(B))` is `sym(A)+sym(B)`. So every order of
+  building and substituting gives one form: `substitute(skew(A+X), X, log(B))`
+  is `skew(A)`, as `skew(A+log(B))` is.
+- The pair rule joins the projections of one argument through the builder of
+  the joined projection, so `vol(S)+dev(S)` is `S` for a symmetric `S`, as
+  `sym(S)` is, and it reads a bare projector as the contraction with the
+  rank-4 identity: `P_sym+P_skew` is `I{4}` and `P_vol+P_dev` is `P_sym`, as
+  `diff(sym(A),A)+diff(skew(A),A)` is `diff(A,A)`.
+- Out of range: the projected terms keep their coefficients, so
+  `sym(inf*A+B)` is `inf*sym(A)+sym(B)`. Where the projected terms join to an
+  inf or NaN from finite numbers, as `sym(1e308*A+1e308*sym(A))` would join
+  `1e308*sym(A)+1e308*sym(A)`, the projection of the sum stays, as a factor
+  that overflows stays in a product.
+
+**Evidence.**
+
+- *Normal form.* The projections of a sum `K` join as those of a single tensor
+  do: `sym(K)+skew(K)` is `K` and `vol(K)+dev(K)` is `sym(K)`, also for the
+  derivatives, where `K` is the derivative of a product:
+  `diff(sym(A*A),A)+diff(skew(A*A),A)` is `diff(A*A,A)`.
+- *Values.* The projections are linear maps, so both spellings are equal; a
+  double is rounded per term (`tests/ProjectionOfASumTest.h`).
+- *Size.* A projection of a sum of `n` terms has `n` projected terms, built in
+  linear time (`Complexity.ProjectionOfASumIsLinear`); generated code has one
+  projection per term.

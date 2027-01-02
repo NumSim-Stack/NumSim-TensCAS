@@ -111,6 +111,7 @@ same in the three domains. `tests/ZeroFoldTest.h` pins it.
 | `tr(0*inv(A))`, `norm(Z*inv(A))`, `det(0*inv(A))` | `0` |
 | `pow(T,0)` | `I` |
 | `skew(S)` for a symmetric `S`, `vol(D)` for a deviatoric `D` and the other projections that annihilate their operand's space, so `skew(log(S))` and `skew(inv(S))` | `Z` |
+| a projection of a sum with a term in the space it annihilates, as it is distributed over the terms: `skew(A-log(B))`, `skew(sqrt(A)-A)`, `vol(A+dev(log(B)))` | `skew(A)`, `-skew(A)`, `vol(A)` |
 | `det(A)` for a provably singular `A`, `det(u⊗v)` | `0` |
 
 The zero keeps its kind in the scalar and the tensor-to-scalar domain (`0*e`
