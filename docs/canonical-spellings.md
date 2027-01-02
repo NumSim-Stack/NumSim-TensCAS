@@ -10,7 +10,8 @@ spelling reaches it. There are two ways:
 - a **view**: the rules read a node as another spelling without changing it,
   as `power_group` reads `sqrt(b)` as the power `(b, 1/2)`.
 
-All spellings of one value then compare `==`, hash alike and print alike. A
+All spellings of one value then compare `==`, hash alike and print alike. A pair that is kept
+as two forms has an entry too, with "none" in the "How" column. A
 rewrite may not widen the domain (see [definedness](definedness.md)); the one
 named exception is a fold whose value does not depend on an operand, such as
 `0*e -> 0`. A new
@@ -22,6 +23,7 @@ sweep pools, before it is merged.
 | `x^(1/2)` | `sqrt(x)` | `pow(x,1/2)` | factory rewrite of `pow`, plus a view in the power rules | #641 |
 | `det(A) A^(-T)` | `cof(A)` | `det(A)*inv(trans(A))`, `det(A)*trans(inv(A))` | none: the spellings differ at a singular `A` | #670 |
 | `c (a + b)` for a number `c` | `c*a + c*b` | `c*(a+b)` | factory rewrite of the product, plus the content of a sum factor | #709 |
+| `sqrt(b^2 + 1)` | both kept | `sqrt(b^2 + 1)`, `hypot1(b)` | none: the two forms are not merged | #764 |
 
 ## `sqrt(x)` and `pow(x,1/2)`
 
@@ -140,3 +142,33 @@ tensor-to-scalar domain the number goes into a wrapped scalar term:
 - *Printer.* `2*(x+y)` prints as `2*x+2*y`; generated code has one more
   multiplication per term.
 
+## `sqrt(b^2 + 1)` and `hypot1(b)`
+
+**Choice.** Both forms stay, in the scalar and the tensor-to-scalar domains.
+`hypot1(b)` is a node with the value `sqrt(b^2 + 1)`, evaluated as
+`std::hypot(b, 1)`. Neither form is rewritten into the other, so they are not
+`==`, hash differently and print differently, and terms holding one do not
+merge with terms holding the other. `ScalarHypot1.IsNotTheSquareRootForm`
+(`tests/AsinhTest.h`) pins it.
+
+**When each form appears.**
+
+- `hypot1(b)` is built by the `hypot1` factory, by parsing `hypot1(b)`, and by
+  differentiating `asinh`: the slope is `1/hypot1(b)`. Rebuilding or
+  substituting into such a node keeps it.
+- `sqrt(b^2 + 1)` is what `sqrt` builds from that argument, whether the user
+  writes it, the parser reads it or `pow(b^2 + 1, 1/2)` spells it (see above).
+
+**Evidence.**
+
+- *Values.* The two have the same value, up to rounding, where `b^2` does not
+  overflow. Above `sqrt(DBL_MAX)` only `hypot1(b)` stays finite: rewriting a
+  `sqrt(b^2 + 1)` that the user wrote would change how it evaluates.
+- *No complete rule.* Matching the literal `b^2 + 1` would miss
+  `sqrt(4*x^2 + 1)`, which is `hypot1(2*x)`, and `sqrt(x^2 + 2*x + 2)`, which
+  is `hypot1(x + 1)`, and a consistent rewrite would also have to cover
+  `pow(b^2 + 1, k/2)`. In the same way `log(x + sqrt(x^2 + 1))` is not read as
+  `asinh(x)`.
+- *The one fold.* In the scalar domain `pow(hypot1(b), 2k)` is
+  `pow(1 + b^2, k)` for an integer `k >= 1`. Odd and negative powers stay:
+  `pow(hypot1(b), -2)` keeps values that `pow(1 + b^2, -1)` loses.
